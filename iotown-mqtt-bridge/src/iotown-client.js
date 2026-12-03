@@ -2,18 +2,39 @@ const mqtt = require('mqtt');
 const config = require('./config');
 const logger = require('./logger');
 
-const FLUSH_BATCH = 100;
-const FLUSH_PAUSE_MS = 100;
+// While IOTOWN is not connected, the dropped count is logged at the first drop and then every this many
+const DROP_LOG_EVERY = 1000;
 
 class IotownClient {
   constructor() {
     this.client = null;
     this.connected = false;
-    this.messageQueue = [];
+    // Messages dropped since IOTOWN was last connected; reported when it connects again
+    this.droppedCount = 0;
     this.onMessageCallback = null;
   }
 
+  // config.yml iotown.mqtt keys that are empty; IOTOWN cannot be logged in to without all of them
+  missingSettings() {
+    return ['host', 'username', 'password'].filter((key) => !config.iotown[key]);
+  }
+
+  isConfigured() {
+    return this.missingSettings().length === 0;
+  }
+
   connect() {
+    // Without a full login IOTOWN is skipped and the rest keeps running (ChirpStack, web UI), so the
+    // settings can be entered on the web UI; saving them there calls bridge.reconnect(), which connects.
+    // Uplinks are dropped meanwhile, as during an outage.
+    const missing = this.missingSettings();
+    if (missing.length > 0) {
+      this.client = null;
+      this.connected = false;
+      logger.warn(`IOTOWN MQTT settings missing: ${missing.join(', ')}. Not connecting to IOTOWN until they are saved on the Connection page (or in config.yml).`);
+      return this;
+    }
+
     const url = `${config.iotown.protocol}://${config.iotown.host}:${config.iotown.port}`;
 
     const options = {
@@ -31,14 +52,20 @@ class IotownClient {
     logger.info(`Connecting to IOTOWN MQTT: ${url}`);
     logger.debug(`TLS rejectUnauthorized: ${config.iotown.rejectUnauthorized}`);
 
+    // Until the new client's 'connect' event messages are dropped (after reconnect() the flag would still
+    // be the old client's, and mqtt.js keeps whatever it is given while it cannot connect)
+    this.connected = false;
     const client = mqtt.connect(url, options);
     this.client = client;
 
     client.on('connect', () => {
       logger.info('Connected to IOTOWN MQTT broker');
       this.connected = true;
+      if (this.droppedCount > 0) {
+        logger.warn(`Dropped ${this.droppedCount} message(s) while IOTOWN was not connected`);
+        this.droppedCount = 0;
+      }
       this.subscribe();
-      this.flushQueue();
     });
 
     client.on('reconnect', () => {
@@ -92,26 +119,18 @@ class IotownClient {
     this.onMessageCallback = callback;
   }
 
-  // While disconnected, or while a backlog is still being sent, messages wait in the queue so they
-  // go out in order. Past the limit the oldest message is dropped.
+  // Messages are not kept while IOTOWN is not connected: they are dropped and counted. A backlog sent
+  // after an outage would mostly be dropped by IOTOWN anyway, as it takes 60 messages per device per minute.
+  // Returns whether the message was handed to the MQTT client.
   publish(topic, message, options = { qos: 1 }) {
-    if (!this.connected || this.messageQueue.length > 0) {
-      if (this.messageQueue.length >= config.maxQueuedMessages) {
-        this.messageQueue.shift();
-        this.droppedCount = (this.droppedCount || 0) + 1;
-        if (this.droppedCount === 1 || this.droppedCount % 1000 === 0) {
-          logger.warn(`IOTOWN queue full (${config.maxQueuedMessages}), dropped ${this.droppedCount} oldest message(s)`);
-        }
+    if (!this.connected) {
+      this.droppedCount += 1;
+      if (this.droppedCount === 1 || this.droppedCount % DROP_LOG_EVERY === 0) {
+        logger.warn(`IOTOWN not connected, dropped ${this.droppedCount} message(s) so far`);
       }
-      this.messageQueue.push({ topic, message, options });
-      logger.debug(`Message queued for topic: ${topic} (queue size: ${this.messageQueue.length})`);
-      if (this.connected) this.flushQueue();
-      return;
+      logger.debug(`Dropped message for topic: ${topic} (IOTOWN not connected)`);
+      return false;
     }
-    this.send(topic, message, options);
-  }
-
-  send(topic, message, options) {
     this.client.publish(topic, message, options, (err) => {
       if (err) {
         logger.error(`Failed to publish to ${topic}:`, err.message);
@@ -119,38 +138,7 @@ class IotownClient {
         logger.debug(`Published to IOTOWN topic: ${topic}`);
       }
     });
-  }
-
-  // Sends the backlog in batches (FLUSH_BATCH messages, then FLUSH_PAUSE_MS) so IOTOWN, on the same
-  // device, is not flooded after an outage. Stops if the connection drops again; the rest stays queued.
-  flushQueue() {
-    if (this.flushing || this.messageQueue.length === 0) {
-      return;
-    }
-    this.flushing = true;
-    this.droppedCount = 0;
-    logger.info(`Sending ${this.messageQueue.length} queued messages...`);
-    let sent = 0;
-
-    const step = () => {
-      if (!this.connected) {
-        this.flushing = false;
-        logger.warn(`IOTOWN disconnected while sending the queue; ${this.messageQueue.length} messages still queued`);
-        return;
-      }
-      for (let i = 0; i < FLUSH_BATCH && this.messageQueue.length > 0; i++) {
-        const { topic, message, options } = this.messageQueue.shift();
-        this.send(topic, message, options);
-        sent++;
-      }
-      if (this.messageQueue.length > 0) {
-        setTimeout(step, FLUSH_PAUSE_MS);
-      } else {
-        this.flushing = false;
-        logger.info(`Sent ${sent} queued messages`);
-      }
-    };
-    step();
+    return true;
   }
 
   disconnect() {

@@ -20,7 +20,7 @@ Node.js service that bridges MQTT messages between ChirpStack and IOTOWN (uplink
 ```
 iotown-mqtt-bridge/
 ├── src/
-│   ├── index.js           # Entry point, config validation, starts bridge
+│   ├── index.js           # Entry point, starts the bridge and the web UI
 │   ├── config.js          # Loads YAML config from /etc/iotown-mqtt-bridge/config.yml
 │   ├── bridge.js          # Main bridge class, forwards ChirpStack -> IOTOWN
 │   ├── chirpstack-client.js  # ChirpStack MQTT client

@@ -9,8 +9,8 @@ const logger = require('./logger');
 const RECENT_MS = 60 * 1000;
 
 // IOTOWN stores data at `_timestamp` when present, otherwise at the time it receives it. ChirpStack's
-// `time` (when the network server received the frame) is copied there, so messages held in the queue
-// during an IOTOWN outage keep their real time. Protobuf-decoded stats carry it as {seconds, nanos}.
+// `time` (when the network server received the frame) is copied there, so data keeps its real time.
+// Protobuf-decoded stats carry it as {seconds, nanos}.
 function withTimestamp(data) {
   if (data._timestamp !== undefined || data.time === undefined || data.time === null) return data;
   let iso = null;
@@ -46,9 +46,10 @@ class MqttBridge {
       },
       iotown: {
         connected: this.iotownClient.connected,
+        // false while host, username or password is empty: the bridge is not trying to connect
+        configured: this.iotownClient.isConfigured(),
         host: config.iotown.host,
-        port: config.iotown.port,
-        queued: this.iotownClient.messageQueue.length
+        port: config.iotown.port
       },
       uplinkCount: this.uplinkCount,
       downlinkCount: this.downlinkCount,
@@ -136,12 +137,14 @@ class MqttBridge {
         }
       }
 
+      // Publish to IOTOWN; while it is not connected the message is dropped (and not counted)
+      if (!this.iotownClient.publish(iotownTopic, payload)) {
+        return;
+      }
+
       logger.info(`Bridging: ${topic} -> ${iotownTopic}`);
       logger.debug(`Metadata: ${JSON.stringify(metadata)}`);
       logger.debug(`Payload: ${payload}`);
-
-      // Publish to IOTOWN
-      this.iotownClient.publish(iotownTopic, payload);
 
       this.uplinkCount++;
       this.lastUplinkAt = Date.now();

@@ -54,7 +54,20 @@ function DeleteButton({ title, description, onConfirm }: { title: string; descri
   );
 }
 
-function SecretInput({ id, set, secret, onChange }: { id: string; set: boolean; secret: Secret; onChange: (s: Secret) => void }) {
+// clearable={false} leaves out the trash icon: the stored secret can be replaced but not removed
+function SecretInput({
+  id,
+  set,
+  secret,
+  onChange,
+  clearable = true,
+}: {
+  id: string;
+  set: boolean;
+  secret: Secret;
+  onChange: (s: Secret) => void;
+  clearable?: boolean;
+}) {
   const { t } = useI18n();
   return (
     <div className="flex gap-2">
@@ -68,6 +81,7 @@ function SecretInput({ id, set, secret, onChange }: { id: string; set: boolean; 
         onChange={(e) => onChange({ value: e.target.value, clear: false })}
       />
       {set &&
+        clearable &&
         (secret.clear ? (
           <Button type="button" variant="outline" onClick={() => onChange(keep)}>
             {t.common.revert}
@@ -138,9 +152,11 @@ function ApiKeyInput({
   );
 }
 
-function ConnectionStateText({ connected }: { connected?: boolean }) {
+// configured={false}: the bridge is not connecting because the host, username or password is empty
+function ConnectionStateText({ connected, configured = true }: { connected?: boolean; configured?: boolean }) {
   const { t } = useI18n();
   if (connected === undefined) return null;
+  if (!configured) return <span className="text-yellow-600">{t.status.unconfigured}</span>;
   return (
     <span className={connected ? "text-green-600" : "text-destructive"}>{connected ? t.status.connected : t.status.disconnected}</span>
   );
@@ -416,7 +432,7 @@ function ConnectionForm({ initial }: { initial: Connection }) {
                 <span className="text-muted-foreground">·</span>
                 <span>{initial.iotown.username}</span>
                 <span className="text-muted-foreground">·</span>
-                <ConnectionStateText connected={status.data?.iotown.connected} />
+                <ConnectionStateText connected={status.data?.iotown.connected} configured={status.data?.iotown.configured} />
               </div>
               <Button type="button" variant="outline" size="sm" onClick={() => setEditIotown(true)}>
                 {t.connection.change}
@@ -440,7 +456,8 @@ function ConnectionForm({ initial }: { initial: Connection }) {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="pass">{t.connection.password}</Label>
-                <SecretInput id="pass" set={initial.iotown.passwordSet} secret={pass} onChange={setPass} />
+                {/* IOTOWN cannot be logged in to without a password, so it is never removed */}
+                <SecretInput id="pass" set={initial.iotown.passwordSet} secret={pass} onChange={setPass} clearable={false} />
               </div>
               <SettingRow label={t.connection.verifyCert} description={t.connection.verifyCertDesc}>
                 <Switch checked={verify} onCheckedChange={setVerify} />

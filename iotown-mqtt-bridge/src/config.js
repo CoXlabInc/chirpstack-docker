@@ -82,9 +82,7 @@ function build(rawConfig) {
     // Bridge settings
     logLevel: rawConfig.logLevel || 'info',
     clientIdPrefix: rawConfig.clientIdPrefix || 'iotown-mqtt-bridge',
-    reconnectInterval: rawConfig.reconnectInterval || 5000,
-    // Messages kept while IOTOWN is unreachable; the oldest are dropped beyond this
-    maxQueuedMessages: rawConfig.maxQueuedMessages || 10000
+    reconnectInterval: rawConfig.reconnectInterval || 5000
   };
 }
 

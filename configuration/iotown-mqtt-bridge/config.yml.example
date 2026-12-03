@@ -54,6 +54,3 @@ downlink:
 # ===== Bridge Settings =====
 # Log level: debug, info, warn, error
 logLevel: info
-
-# Messages kept in memory while IOTOWN is unreachable (sent when it comes back; oldest dropped beyond this)
-maxQueuedMessages: 10000

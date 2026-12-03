@@ -36,7 +36,8 @@ export interface BridgeStatus {
   startedAt: string;
   uptimeSec: number;
   chirpstack: { connected: boolean; host: string; port: number };
-  iotown: { connected: boolean; host: string; port: number; queued: number };
+  // configured: false while the IOTOWN host, username or password is empty (the bridge does not connect)
+  iotown: { connected: boolean; configured: boolean; host: string; port: number };
   uplinkCount: number;
   downlinkCount: number;
   // A message went that way within the last minute
